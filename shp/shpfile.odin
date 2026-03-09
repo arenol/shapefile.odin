@@ -173,7 +173,7 @@ ShpReadPointFeature :: proc( file : os.Handle, obj: ^ShpObject) -> os.Error
 
 	obj.numParts = 0
 
-	fmt.println( obj)
+	// fmt.println( obj)
 	if ShpType(obj.shpType % 10) == ShpType.multiPoint {
 		// read shape type and box
 		_, err = os.read_ptr( file, rawptr(&obj.shpType), 32)
