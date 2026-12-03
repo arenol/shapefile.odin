@@ -166,37 +166,37 @@ create_obj :: proc ( shpType : ShpType) -> ^ShpObject
 
 set_point_xy :: proc( obj: ^ShpObject, x, y: f64)
 {
-    using obj
-    assert( ShpType(shpType) == ShpType.point)
+    // using obj
+    assert( ShpType(obj.shpType) == ShpType.point)
 
     p : ShpPoint = { f64le(x), f64le(y)}
-    resize( &coords, 1)
-    coords[0] = p
+    reserve( &obj.coords, 1)
+    obj.coords[0] = p
 
-    box = {p.x, p.y, p.x, p.y}
-    numPoints = 1
+    obj.box = {p.x, p.y, p.x, p.y}
+    obj.numPoints = 1
 }
 
 
 @(private)
 ShpUpdateBox :: proc( obj: ^ShpObject, p :ShpPoint)
 {
-    using obj
+    // using obj
     // set an initial bounding box for the first part
-    if len(coords) == 0 {
+    if len(obj.coords) == 0 {
         // this is called BEFORE appending the point
-        box[0] = p.x
-        box[1] = p.y
-        box[2] = p.x
-        box[3] = p.y
+        obj.box[0] = p.x
+        obj.box[1] = p.y
+        obj.box[2] = p.x
+        obj.box[3] = p.y
         return
     }
 
 
-    box[0] = min(box[0], p.x)
-    box[1] = min(box[1], p.y)
-    box[2] = max(box[2], p.x)
-    box[3] = max(box[3], p.y)
+    obj.box[0] = min(obj.box[0], p.x)
+    obj.box[1] = min(obj.box[1], p.y)
+    obj.box[2] = max(obj.box[2], p.x)
+    obj.box[3] = max(obj.box[3], p.y)
 }
 
 @(private)
@@ -205,12 +205,12 @@ ShpAppendCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
     // xyData points to memory with alternate x's and y's
 
 
-    using obj
+    // using obj
     
     // reserve space for more coordinates
     count := len( xyData)
-    numPoints += i32le(count)
-    reserve( &coords, count+1)
+    obj.numPoints += i32le(count)
+    reserve( &obj.coords, obj.numPoints+1)
 
 
     // copy coordinates into the dynamic array
@@ -221,12 +221,12 @@ ShpAppendCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
         p.y = f64le(coord[Y])
 
         ShpUpdateBox( obj, p)
-        append( &coords, p)
+        append( &obj.coords, p)
     }
 
     // make sure that parts of area shapes are closed
     if ShpType(obj.shpType) == ShpType.area && xyData[0] != xyData[count-1] {
-        append( &coords, coords[0])
+        append( &obj.coords, obj.coords[0])
     }
 
 }
@@ -237,12 +237,12 @@ ShpAppendReverseCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
     // xyData points to memory with alternate x's and y's
 
 
-    using obj
+    // using obj
     
     // reserve space for more coordinates
     count := len( xyData)
-    numPoints += i32le(count)
-    reserve( &coords, count+1)
+    obj.numPoints += i32le(count)
+    reserve( &obj.coords, count+1)
 
 
     // copy coordinates into the dynamic array
@@ -251,12 +251,12 @@ ShpAppendReverseCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
             p.x = f64le(coord[X])
             p.y = f64le(coord[Y])
             ShpUpdateBox( obj, p)
-            append( &coords, p)
+            append( &obj.coords, p)
     }
 
     // make sure that parts of area shapes are closed
     if ShpType(obj.shpType) == ShpType.area && xyData[0] != xyData[count-1] {
-        append( &coords, coords[0])
+        append( &obj.coords, obj.coords[0])
     }
 
 }
@@ -264,16 +264,16 @@ ShpAppendReverseCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
 
 add_part :: proc( obj: ^ShpObject, xyData :[][2]f64)
 {
-    using obj
+    // using obj
 
     // cannot add parts to point object:
-    assert( ShpType(shpType % 10) != ShpType.point)
+    assert( ShpType(obj.shpType % 10) != ShpType.point)
 
     // cannot add more than one part to multi-point objects:
-    assert( !((ShpType(shpType % 10) == ShpType.multiPoint) && (numParts ==0) ))
+    assert( !((ShpType(obj.shpType % 10) == ShpType.multiPoint) && (obj.numParts == 0)))
 
-    append( &parts, numPoints)
-    numParts += 1
+    append( &obj.parts, obj.numPoints)
+    obj.numParts += 1
 
     if (ShpType(obj.shpType) == ShpType.area) {
         // for area features, make sure that outer rings are clockWise,
@@ -292,16 +292,16 @@ add_part :: proc( obj: ^ShpObject, xyData :[][2]f64)
 
 add_hole :: proc( obj: ^ShpObject, xyData :[][2]f64)
 {
-    using obj
+    // using obj
 
     // cannot only append objects to area features
-    assert( ShpType(shpType % 10) == ShpType.area)
+    assert( ShpType(obj.shpType % 10) == ShpType.area)
     
     // Cannot add hole as the first part
     assert( obj.numParts > 0)
 
-    append( &parts, numPoints)
-    numParts += 1
+    append( &obj.parts, obj.numPoints)
+    obj.numParts += 1
 
     // for area features, make sure that outer ring is clockWise,
     // and inner rings are counter clockvise, thus holes will
@@ -320,19 +320,19 @@ add_hole :: proc( obj: ^ShpObject, xyData :[][2]f64)
 ShpDisposeObjMembers :: proc( obj : ^ShpObject)
 {
 
-	using obj
-	if parts != nil || len(parts) > 0 { delete( parts) }
-	if coords != nil || len(coords) > 0 { delete( coords) } 
-	if attrs != nil || len(attrs)  > 0 { 
+	// using obj
+	if obj.parts != nil || len(obj.parts) > 0 { delete( obj.parts) }
+	if obj.coords != nil || len(obj.coords) > 0 { delete( obj.coords) } 
+	if obj.attrs != nil || len(obj.attrs)  > 0 { 
 
         // the string attributees are dynamically allocated, so delete them.
-        for attr in attrs {
+        for attr in obj.attrs {
             #partial switch v in attr {
                 case string:
                     delete( v)
             }
         }
-        delete( attrs) 
+        delete( obj.attrs) 
     }
 
 }

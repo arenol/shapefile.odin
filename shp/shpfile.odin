@@ -1,6 +1,9 @@
+#+feature using-stmt
+
 package shp
 
 import "core:os"
+import "core:io"
 import "core:fmt"
 
 @(private)
@@ -52,27 +55,27 @@ ShpRecordHeader :: struct #packed {
 @(private)
 ShpWriteHeader :: proc( handle :^ShpHandle) -> os.Error
 {
-	using handle
+	// using handle
 
-	assert( fileMode == ShpFileMode.write)
+	assert( handle.fileMode == ShpFileMode.write)
 
-	fileSize, err := os.file_size( shpHandle)
+	fileSize, err := os.file_size( handle.shpHandle)
 	assert( err == nil)
-	shpHeader.fileLen = i32be(fileSize / 2) // in 16-bit words
+	handle.shpHeader.fileLen = i32be(fileSize / 2) // in 16-bit words
 
 	curPos : i64
-	curPos, err = os.seek( shpHandle, 0, os.SEEK_CUR)
+	curPos, err = os.seek( handle.shpHandle, 0, io.Seek_From.Current)
     if err != nil  { return err }
 
-	os.seek( shpHandle, 0, os.SEEK_SET)
-	_, err = os.write_ptr( shpHandle, rawptr( &shpHeader), size_of(shpHeader))
+	os.seek( handle.shpHandle, 0, io.Seek_From.Start)
+	_, err = os.write_ptr( handle.shpHandle, rawptr( &handle.shpHeader), size_of(handle.shpHeader))
 	return err
 }
 
 
 
 @(private)
-ShpReadCoords :: proc( file: os.Handle, coords: ^[dynamic]ShpPoint, count : int) -> os.Error
+ShpReadCoords :: proc( file: ^os.File, coords: ^[dynamic]ShpPoint, count : int) -> os.Error
 {
     resize( coords, count)
     bytes_to_read := count * size_of( ShpPoint)
@@ -81,7 +84,7 @@ ShpReadCoords :: proc( file: os.Handle, coords: ^[dynamic]ShpPoint, count : int)
 }
 
 @(private)
-ShpWriteCoords :: proc( file: os.Handle, coords :[]ShpPoint) -> os.Error
+ShpWriteCoords :: proc( file: ^os.File, coords :[]ShpPoint) -> os.Error
 {
 	bytes_to_write := len(coords) * size_of( ShpPoint)
 	_, err := os.write_ptr( file, rawptr(&coords[0]), bytes_to_write)
@@ -90,7 +93,7 @@ ShpWriteCoords :: proc( file: os.Handle, coords :[]ShpPoint) -> os.Error
 
 
 @(private)
-ShpReadParts :: proc( file: os.Handle, parts: ^[dynamic]i32le, count : int) -> os.Error
+ShpReadParts :: proc( file: ^os.File, parts: ^[dynamic]i32le, count : int) -> os.Error
 {
 	assert( count > 0)
 
@@ -101,7 +104,7 @@ ShpReadParts :: proc( file: os.Handle, parts: ^[dynamic]i32le, count : int) -> o
 }
 
 @(private)
-ShpWriteParts :: proc( file: os.Handle, parts :[]i32le) -> os.Error
+ShpWriteParts :: proc( file: ^os.File, parts :[]i32le) -> os.Error
 {
 	bytes_to_write := len(parts) * size_of(i32le)
 	_, err := os.write_ptr( file, rawptr(&parts[0]), bytes_to_write)
@@ -113,7 +116,7 @@ ShpWriteParts :: proc( file: os.Handle, parts :[]i32le) -> os.Error
 */
 
 @(private)
-ShpReadLineFeature :: proc( file: os.Handle, obj: ^ShpObject) -> os.Error
+ShpReadLineFeature :: proc( file: ^os.File, obj: ^ShpObject) -> os.Error
 {
 	header : ShpRecordHeader
 	br, err := os.read_ptr( file, rawptr(&header), size_of(header))
@@ -137,7 +140,7 @@ ShpReadLineFeature :: proc( file: os.Handle, obj: ^ShpObject) -> os.Error
 }
 
 @(private)
-ShpWriteLineFeature :: proc( file :os.Handle, obj: ^ShpObject, index :int) -> os.Error
+ShpWriteLineFeature :: proc( file: ^os.File, obj: ^ShpObject, index :int) -> os.Error
 {
 	header : ShpRecordHeader
 	header.index = i32be(index)
@@ -162,7 +165,7 @@ ShpWriteLineFeature :: proc( file :os.Handle, obj: ^ShpObject, index :int) -> os
 */
 
 @(private)
-ShpReadPointFeature :: proc( file : os.Handle, obj: ^ShpObject) -> os.Error
+ShpReadPointFeature :: proc( file : ^os.File, obj: ^ShpObject) -> os.Error
 {
 	header : ShpRecordHeader
 	_, err := os.read_ptr( file, rawptr(&header), size_of(header))
@@ -249,7 +252,7 @@ delete_parts :: proc (parts :[dynamic][dynamic][2]f64)
 
 
 @(private)
-ShpWritePointFeature :: proc( file : os.Handle, obj: ^ShpObject, index : int) -> os.Error
+ShpWritePointFeature :: proc( file : ^os.File, obj: ^ShpObject, index : int) -> os.Error
 {
 	header : ShpRecordHeader
 	header.index = i32be(index)

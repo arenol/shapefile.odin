@@ -119,7 +119,7 @@ PrjPrintWktTree :: proc( node: ^WktNode, level : int = 0)
 }
 
 @(private)
-PrjPrintWkt :: proc( node: ^WktNode, out :os.Handle)
+PrjPrintWkt :: proc( node: ^WktNode, out :^os.File)
 {
     if len(node.children) > 0 {
         fmt.fprint(out, node.name)
@@ -148,7 +148,7 @@ PrjPrintWkt :: proc( node: ^WktNode, out :os.Handle)
 @(private)
 PrjReadFile :: proc( filePath :string, prj :^PrjData) -> os.Error
 {
-    wktData, err := os.read_entire_file_from_filename_or_err( filePath)
+    wktData, err := os.read_entire_file_from_path( filePath, context.allocator)
     if (err != nil) {
         return err
     }

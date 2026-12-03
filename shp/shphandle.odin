@@ -2,6 +2,7 @@ package shp
 
 import "core:fmt"
 import "core:os"
+import "core:io"
 import "core:time"
 import fname "core:path/filepath"
 import "core:strings"
@@ -14,9 +15,9 @@ ShpFileMode :: enum {
 
 ShpHandle :: struct {
     fileMode  : ShpFileMode,
-    shpHandle : os.Handle,
-    shxHandle : os.Handle,
-    dbfHandle : os.Handle,
+    shpHandle : ^os.File,
+    shxHandle : ^os.File,
+    dbfHandle : ^os.File,
 
     fieldDefs : [dynamic]Dbf3FieldDescriptor,
     shpHeader : ShpFileHeader,
@@ -38,7 +39,7 @@ BuildFileName :: proc ( filePath : string, fileExt : string) -> string
     defer strings.builder_destroy( &fnb);
     
     strings.write_string( &fnb, fileDir)
-    if filePath != "" {
+    if fileDir != "" {
         strings.write_string( &fnb, "/")
     }
     strings.write_string( &fnb, baseName)
@@ -51,7 +52,7 @@ BuildFileName :: proc ( filePath : string, fileExt : string) -> string
 @(private)
 ShpOpenFiles :: proc( handle :^ShpHandle, fileName: string) -> os.Error
 {
-    using handle
+    // using handle
 
     // create file names for input files
     shpFileName := BuildFileName( fileName, ".shp")
@@ -63,25 +64,25 @@ ShpOpenFiles :: proc( handle :^ShpHandle, fileName: string) -> os.Error
     defer delete( dbfFileName)
 
     mode := os.O_RDONLY
-    if fileMode == ShpFileMode.write {
+    if handle.fileMode == ShpFileMode.write {
         mode = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
     }
 
     // try to open them all
     errp, errx, errd : os.Error
-    shpHandle, errp = os.open( shpFileName, mode)
-    shxHandle, errx = os.open( shxFileName, mode)
-    dbfHandle, errd = os.open( dbfFileName, mode)
+    handle.shpHandle, errp = os.open( shpFileName, mode)
+    handle.shxHandle, errx = os.open( shxFileName, mode)
+    handle.dbfHandle, errd = os.open( dbfFileName, mode)
 
 
     // if any of them failed, clean up and return nil
     if (errp != nil) || (errx != nil) || (errd != nil) {
-        if errp == nil { os.close( shpHandle) }
-        if errx == nil { os.close( shxHandle) }
-        if errd == nil { os.close( dbfHandle) }
+        if errp != nil { os.close( handle.shpHandle); fmt.println( "failed shp") }
+        if errx != nil { os.close( handle.shxHandle); fmt.println( "failed shx") }
+        if errd != nil { os.close( handle.dbfHandle); fmt.println( "failed dbf") }
 
-        if errp == nil {
-            if errx == nil { return errd } 
+        if errp != nil {
+            if errx != nil { return errd } 
             else { return errx }
         } else { return errp }
     }
@@ -91,18 +92,18 @@ ShpOpenFiles :: proc( handle :^ShpHandle, fileName: string) -> os.Error
 @(private)
 ShpUpdateFileBox :: proc( header :^ShpFileHeader, box:[]f64le)
 {
-    using header
-    xmin = min(xmin, box[0])
-    ymin = min(ymin, box[1])
-    xmax = max(xmax, box[2])
-    ymax = max(ymax, box[3])
+    // using header
+    header.xmin = min(header.xmin, box[0])
+    header.ymin = min(header.ymin, box[1])
+    header.xmax = max(header.xmax, box[2])
+    header.ymax = max(header.ymax, box[3])
 }
 
 
 open_files :: proc( fileName : string) -> (^ShpHandle, os.Error)
 {
     handle := new( ShpHandle)
-    using handle
+    // using handle
 
     handle.fileMode = ShpFileMode.read
     err := ShpOpenFiles( handle, fileName)
@@ -115,13 +116,13 @@ open_files :: proc( fileName : string) -> (^ShpHandle, os.Error)
     ShxReadHeader( handle)
 
     // calculate the number of features
-    numFeatures = (int(handle.shpHeader.fileLen) * 2 - size_of(handle.shpHeader)) / 
+    handle.numFeatures = (int(handle.shpHeader.fileLen) * 2 - size_of(handle.shpHeader)) / 
                     size_of(ShxIndex )
 
     // read in the prj.file
     prjFileName := BuildFileName( fileName, ".prj")
-    err = PrjReadFile( prjFileName, &prjData)
-    hasCrs = (err == nil)
+    err = PrjReadFile( prjFileName, &handle.prjData)
+    handle.hasCrs = (err == nil)
 
     return handle, nil
 }
@@ -129,35 +130,37 @@ open_files :: proc( fileName : string) -> (^ShpHandle, os.Error)
 create_files :: proc( fileName : string, shpType :ShpType, epsgCode: string = "") -> (^ShpHandle, os.Error)
 {
     handle := new( ShpHandle)
-    using handle
-    fileMode = ShpFileMode.write
+    // using handle
+    handle.fileMode = ShpFileMode.write
 
     // support only XY shapes
     assert(int(shpType) < 10)
 
 
     // initialize the shape file header
-    shpHeader.fileCode = 9994
-    shpHeader.version = 1000
-    shpHeader.shpType = i32le(shpType)
+    handle.shpHeader.fileCode = 9994
+    handle.shpHeader.version = 1000
+    handle.shpHeader.shpType = i32le(shpType)
 
     // initialize the database header
     today := time.now()
-    dbfHeader.fileDate[0] = u8( time.year(today) - 1900)
-    dbfHeader.fileDate[1] = u8( time.month(today))
-    dbfHeader.fileDate[2] = u8( time.day(today))
+    handle.dbfHeader.fileDate[0] = u8( time.year(today) - 1900)
+    handle.dbfHeader.fileDate[1] = u8( time.month(today))
+    handle.dbfHeader.fileDate[2] = u8( time.day(today))
 
-    numFeatures = 0
+    handle.numFeatures = 0
     
 
     prjFileName := BuildFileName( fileName, ".prj")
     defer delete( prjFileName)
     if (epsgCode != "") {
-        hasCrs = PrjGet( epsgCode, &prjData )
-        PrjWriteFile( prjFileName, &prjData)
+        handle.hasCrs = PrjGet( epsgCode, &handle.prjData )
+        if handle.hasCrs {
+            PrjWriteFile( prjFileName, &handle.prjData)
+        }
     } 
     else {
-        hasCrs = false
+        handle.hasCrs = false
     }
 
     err := ShpOpenFiles( handle, fileName)
@@ -266,26 +269,26 @@ close_and_dispose :: proc (handle : ^^ShpHandle)
 
 read_next_obj :: proc( handle :^ShpHandle) -> (^ShpObject, os.Error)
 {
-    using handle
+    // using handle
 
     obj := new( ShpObject)
 
     // read the next index entry from the shape file
     shpIndex : ShxIndex
 
-    _, err := os.read_ptr( shxHandle, rawptr(&shpIndex), size_of(shpIndex))
+    _, err := os.read_ptr( handle.shxHandle, rawptr(&shpIndex), size_of(shpIndex))
     if (err != nil) { return nil, err }
 
     // read the geometry
-    os.seek( shpHandle, i64(shpIndex.offset * 2), 0)
-    type := int( shpHeader.shpType % 10)
+    os.seek( handle.shpHandle, i64(shpIndex.offset * 2), io.Seek_From.Start)
+    type := int( handle.shpHeader.shpType % 10)
 
     #partial switch ShpType(type) {
         case .point, .multiPoint:
-            err := ShpReadPointFeature( shpHandle, obj);
+            err := ShpReadPointFeature( handle.shpHandle, obj);
             if (err != nil) { return nil, err }
         case .area, .line:
-            err := ShpReadLineFeature( shpHandle, obj)
+            err := ShpReadLineFeature( handle.shpHandle, obj)
             if (err != nil) { return nil, err }
     }
 
@@ -299,12 +302,12 @@ read_next_obj :: proc( handle :^ShpHandle) -> (^ShpObject, os.Error)
 
 read_obj :: proc( handle :^ShpHandle, index : int) -> (^ShpObject, os.Error)
 {
-    using handle
-    shxOffset := i64( size_of(shpHeader) + index * size_of(ShxIndex))
-    os.seek(shxHandle, shxOffset, 0)
+    // using handle
+    shxOffset := i64( size_of(handle.shpHeader) + index * size_of(ShxIndex))
+    os.seek(handle.shxHandle, shxOffset, io.Seek_From.Start)
 
-    dbfOffset := int(dbfHeader.headerSize) + index * int(dbfHeader.recSize)
-    os.seek( dbfHandle, i64(dbfOffset), 0)
+    dbfOffset := int(handle.dbfHeader.headerSize) + index * int(handle.dbfHeader.recSize)
+    os.seek( handle.dbfHandle, i64(dbfOffset), io.Seek_From.Start)
     return read_next_obj( handle)
 }
 
@@ -316,14 +319,14 @@ read_first_obj :: proc( handle :^ShpHandle) -> (^ShpObject, os.Error)
 write_obj :: proc( handle :^ShpHandle, obj: ^ShpObject)  -> os.Error
 {
     assert( handle.shpHeader.shpType == obj.shpType)
-    using handle
+    // using handle
 
     // before we write the first record, we must write an initial header
-    if numFeatures == 0 {
-        shpHeader.xmin = obj.box[0]
-        shpHeader.ymin = obj.box[1]
-        shpHeader.xmax = obj.box[2]
-        shpHeader.ymax = obj.box[3]
+    if handle.numFeatures == 0 {
+        handle.shpHeader.xmin = obj.box[0]
+        handle.shpHeader.ymin = obj.box[1]
+        handle.shpHeader.xmax = obj.box[2]
+        handle.shpHeader.ymax = obj.box[3]
 
         err := DbfWriteHeader( handle)
         if err != nil  { return err }
@@ -334,29 +337,29 @@ write_obj :: proc( handle :^ShpHandle, obj: ^ShpObject)  -> os.Error
         err = ShxWriteHeader( handle)
         if err != nil  { return err }
     } else {
-        ShpUpdateFileBox( &shpHeader, obj.box[:])
+        ShpUpdateFileBox( &handle.shpHeader, obj.box[:])
     }
 
     // find out file position of shp file
-    startPos, _ := os.seek( shpHandle, 0, os.SEEK_CUR)
+    startPos, _ := os.seek( handle.shpHandle, 0, io.Seek_From.Current)
 
-    #partial switch ShpType(shpHeader.shpType) {
+    #partial switch ShpType(handle.shpHeader.shpType) {
         case .point, .multiPoint:
-            err := ShpWritePointFeature( shpHandle, obj, numFeatures)
+            err := ShpWritePointFeature( handle.shpHandle, obj, handle.numFeatures)
             if err != nil  { return err }
         case .line, .area:
-            err := ShpWriteLineFeature( shpHandle, obj, numFeatures)
+            err := ShpWriteLineFeature( handle.shpHandle, obj, handle.numFeatures)
             if err != nil  { return err }
     }
 
     // calculate record length from the new file position
-    endPos, _ := os.seek( handle.shpHandle, 0, os.SEEK_CUR)
+    endPos, _ := os.seek( handle.shpHandle, 0, io.Seek_From.Current)
 
     // and then finally, write a record to the index file.
     shx : ShxIndex
     shx.offset = i32be(startPos / 2)            // recall, offset and len is in 16-bit words
     shx.len = i32be( (endPos - startPos) / 2) 
-    _, err := os.write_ptr( shxHandle, rawptr(&shx), size_of( shx))
+    _, err := os.write_ptr( handle.shxHandle, rawptr(&shx), size_of( shx))
     if (err != nil) { return err }
 
     handle.numFeatures += 1
@@ -365,11 +368,11 @@ write_obj :: proc( handle :^ShpHandle, obj: ^ShpObject)  -> os.Error
 
 get_epsg_code :: proc( handle :^ShpHandle) -> (string, bool)
 {
-    using handle
-    if !hasCrs {
+    // using handle
+    if !handle.hasCrs {
         return "", false
     }
 
-    return PrjFindEpsgCode( &prjData)
+    return PrjFindEpsgCode( &handle.prjData)
 
 }

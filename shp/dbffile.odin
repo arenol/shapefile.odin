@@ -1,6 +1,7 @@
 package shp
 
 import "core:os"
+import "core:io"
 import "core:fmt"
 import "core:strings"
 import "core:strconv"
@@ -88,32 +89,32 @@ DbfDecipherData :: proc( fieldDefs : []Dbf3FieldDescriptor, data : []u8 ) -> [dy
 @(private)
 DbfReadHeader :: proc (handle : ^ShpHandle) -> os.Error
 {
-    using handle
+    // using handle
     headerByte : u8
-    br, err := os.read_ptr( dbfHandle, rawptr(&headerByte), size_of(headerByte))
+    br, err := os.read_ptr( handle.dbfHandle, rawptr(&headerByte), size_of(headerByte))
     if (err != nil) { return err }
 
     dbfVersion := headerByte & 0x03
     assert( dbfVersion == 3)
 
-    br, err = os.read_ptr( dbfHandle, rawptr(&dbfHeader), size_of(dbfHeader))
+    br, err = os.read_ptr( handle.dbfHandle, rawptr(&handle.dbfHeader), size_of(handle.dbfHeader))
     if (err != nil) { return err }
 
     // Calculate the number of fields
-    fieldCount := (dbfHeader.headerSize - size_of(Dbf3Header)) / size_of(Dbf3FieldDescriptor)
+    fieldCount := (handle.dbfHeader.headerSize - size_of(Dbf3Header)) / size_of(Dbf3FieldDescriptor)
 
     // Read field descriptions
     fieldDef : Dbf3FieldDescriptor
     for i in 0..<fieldCount {
-        br, err = os.read_ptr( dbfHandle, rawptr(&fieldDef), size_of(fieldDef))
+        br, err = os.read_ptr( handle.dbfHandle, rawptr(&fieldDef), size_of(fieldDef))
         if (err != nil) { return err }
 
-        append( &fieldDefs, fieldDef)
+        append( &handle.fieldDefs, fieldDef)
     }
 
     // there is a 0x0d byte that marks the end of the field definition section
     endOfDefMarker : u8
-    os.read_ptr( dbfHandle, rawptr(&endOfDefMarker), size_of( endOfDefMarker))
+    os.read_ptr( handle.dbfHandle, rawptr(&endOfDefMarker), size_of( endOfDefMarker))
     assert(endOfDefMarker == 0x0d)
 
     return nil  // success
@@ -123,18 +124,17 @@ DbfReadHeader :: proc (handle : ^ShpHandle) -> os.Error
 @(private)
 DbfReadNextRecord :: proc (handle :^ShpHandle) -> ([dynamic]DbfValue, os.Error)
 {
-    using handle
+    // using handle
 
     // allocate a buffer for the next attribute set
-    dataSize := int(dbfHeader.recSize)
-    data : [dynamic]u8;
-    resize(&data, dataSize+1)
+    dataSize := int(handle.dbfHeader.recSize)
+    data := make([]u8, dataSize + 1)
     defer delete( data)
 
     // read and decipher it
-    _, err := os.read_ptr(dbfHandle, rawptr(&data[0]), dataSize)
+    _, err := os.read_ptr(handle.dbfHandle, rawptr(&data[0]), dataSize)
     if (err != nil) { return nil, err }
-    values := DbfDecipherData( fieldDefs[:], data[:])
+    values := DbfDecipherData( handle.fieldDefs[:], data[:])
 
     return values, nil
 }
@@ -222,26 +222,28 @@ DbfCalcHeaderSize :: proc( fieldCount : int) -> u16le
 @(private)
 DbfWriteHeader :: proc( handle :^ShpHandle) -> os.Error
 {
-    using handle
+    // using handle
 
     // calculate header size, record length and total number of records.
-    dbfHeader.headerSize = DbfCalcHeaderSize( len( fieldDefs))
-    dbfHeader.recSize = DbfCalcRecordSize( fieldDefs[:])
-    dbfHeader.recCount = u32le(numFeatures)
+    handle.dbfHeader.headerSize = DbfCalcHeaderSize( len( handle.fieldDefs))
+    handle.dbfHeader.recSize = DbfCalcRecordSize( handle.fieldDefs[:])
+    handle.dbfHeader.recCount = u32le(handle.numFeatures)
 
-    os.seek( dbfHandle, 0, os.SEEK_SET)
+    os.seek( handle.dbfHandle, 0, io.Seek_From.Start)
 
-    _, err := os.write_byte( dbfHandle, 3)   // header byte
+    _, err := os.write_byte( handle.dbfHandle, 3)   // header byte
     if err != nil  { return err }
 
-    _, err = os.write_ptr( dbfHandle, rawptr(&dbfHeader), size_of( dbfHeader))
+    _, err = os.write_ptr( handle.dbfHandle, rawptr(&handle.dbfHeader), size_of( handle.dbfHeader))
     if err != nil  { return err }
 
-    for fd, i in fieldDefs {
-        _, err = os.write_ptr( dbfHandle, rawptr(&fieldDefs[i]), size_of( fd))
+    for &fd, i in handle.fieldDefs {
+        _, err = os.write_ptr( handle.dbfHandle, rawptr(&fd), size_of( fd))
         if err != nil  { return err }
     }
-    _, err = os.write_byte( dbfHandle, 0x0d) // end of fields marker
+
+    _, err = os.write_byte( handle.dbfHandle, 0x0d) // end of fields marker
+
     return err
 }
 
