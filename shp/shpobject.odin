@@ -279,7 +279,7 @@ add_part :: proc( obj: ^ShpObject, xyData :[][2]f64)
         // for area features, make sure that outer rings are clockWise,
         dir :=  CalcLineDirection( xyData) 
 
-        if dir == ShpDir.clockWise {
+        if (dir == ShpDir.clockWise) != (obj.numParts > 1) {
             ShpAppendCoords( obj, xyData)
         }
         else {
