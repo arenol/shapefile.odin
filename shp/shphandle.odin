@@ -358,7 +358,7 @@ write_obj :: proc( handle :^ShpHandle, obj: ^ShpObject)  -> os.Error
     // and then finally, write a record to the index file.
     shx : ShxIndex
     shx.offset = i32be(startPos / 2)            // recall, offset and len is in 16-bit words
-    shx.len = i32be( (endPos - startPos) / 2) 
+    shx.len = i32be( (endPos - startPos - size_of(ShpRecordHeader)) / 2) 
     _, err := os.write_ptr( handle.shxHandle, rawptr(&shx), size_of( shx))
     if (err != nil) { return err }
 

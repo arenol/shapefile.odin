@@ -211,7 +211,7 @@ ShpAppendCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
     count := len( xyData)
     obj.numPoints += i32le(count)
     reserve( &obj.coords, obj.numPoints+1)
-
+    startPart := len(obj.coords)
 
     // copy coordinates into the dynamic array
     p : ShpPoint
@@ -226,7 +226,8 @@ ShpAppendCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
 
     // make sure that parts of area shapes are closed
     if ShpType(obj.shpType) == ShpType.area && xyData[0] != xyData[count-1] {
-        append( &obj.coords, obj.coords[0])
+        append( &obj.coords, obj.coords[startPart])
+        obj.numPoints += 1
     }
 
 }
@@ -243,6 +244,7 @@ ShpAppendReverseCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
     count := len( xyData)
     obj.numPoints += i32le(count)
     reserve( &obj.coords, count+1)
+    startPart := len(obj.coords)
 
 
     // copy coordinates into the dynamic array
@@ -256,7 +258,8 @@ ShpAppendReverseCoords :: proc( obj: ^ShpObject, xyData :[][2]f64)
 
     // make sure that parts of area shapes are closed
     if ShpType(obj.shpType) == ShpType.area && xyData[0] != xyData[count-1] {
-        append( &obj.coords, obj.coords[0])
+        append( &obj.coords, obj.coords[startPart])
+        obj.numPoints += 1
     }
 
 }
